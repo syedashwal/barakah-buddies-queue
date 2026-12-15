@@ -18,7 +18,7 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 QUEUE = os.environ.get("QUEUE_DIR", "queue")
-LOOKAHEAD_H = int(os.environ.get("LOOKAHEAD_HOURS", "48"))
+LOOKAHEAD_H = int(os.environ.get("LOOKAHEAD_HOURS", str(70 * 24)))  # upload up to ~2 months ahead
 DRY = os.environ.get("DRY_RUN") == "1"
 
 
@@ -58,6 +58,10 @@ def main():
         if when <= now + dt.timedelta(minutes=20) or when > horizon:
             continue  # too late to schedule safely, or not due yet
         lang = item["lang"]
+        path = os.path.join(QUEUE, item["file"])
+        if not os.path.exists(path):
+            print(f"skip {item['file']}: file not in queue yet")
+            continue
         print(f"upload {item['file']} -> {lang} at {item['publishAt']}")
         if DRY:
             continue
@@ -69,7 +73,7 @@ def main():
                 "status": {"privacyStatus": "private", "publishAt": when.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
                            "selfDeclaredMadeForKids": True, "containsSyntheticMedia": False},
             }
-            media = MediaFileUpload(os.path.join(QUEUE, item["file"]), mimetype="video/mp4", resumable=True)
+            media = MediaFileUpload(path, mimetype="video/mp4", resumable=True)
             vid = api.videos().insert(part="snippet,status", body=body, media_body=media).execute()["id"]
             if item.get("playlist"):
                 pid = playlist_id(api, item["playlist"])
@@ -78,6 +82,8 @@ def main():
                         "resourceId": {"kind": "youtube#video", "videoId": vid}}}).execute()
             done[key] = vid
             print(f"  ok https://youtube.com/shorts/{vid}")
+            os.remove(path)  # uploaded: drop the file so the queue branch stays small
+            json.dump(done, open(done_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         except Exception as e:  # keep going with the other channels
             failures += 1
             print(f"  FAILED: {e}", file=sys.stderr)
