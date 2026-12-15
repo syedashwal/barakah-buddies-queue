@@ -40,5 +40,5 @@ jobs:
         run: |
           git config user.name "barakah-uploader"
           git config user.email "actions@users.noreply.github.com"
-          git add uploaded.json
-          git diff --cached --quiet || (git commit -m "Record uploads" && git push)
+          git add -A
+          git diff --cached --quiet || (git commit -m "Record uploads" && (git push || (git pull --rebase --no-edit && git push)))
